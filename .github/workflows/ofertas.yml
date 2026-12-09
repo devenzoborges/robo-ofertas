@@ -5,16 +5,17 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
-concurrency: ofertas
+concurrency: robo
 jobs:
   postar:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - run: npm install --no-audit --no-fund
       - run: node robo.mjs
         env:
           SHOPEE_APP_ID: ${{ secrets.SHOPEE_APP_ID }}
@@ -22,10 +23,14 @@ jobs:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: '@enzaruofertas'
+          WA_KEY: ${{ secrets.WA_KEY }}
+          WA_GRUPO: '120363433407468315@g.us'
       - name: Salvar memoria
+        if: always()
         run: |
           git config user.name "robo-ofertas"
           git config user.email "robo-ofertas@users.noreply.github.com"
           git add postados.json
+          [ -f wa-auth.enc ] && git add wa-auth.enc
           git commit -m "memoria" || exit 0
-          git push
+          git pull --rebase && git push
