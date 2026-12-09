@@ -1,0 +1,9 @@
+{
+  "name": "robo-ofertas",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@whiskeysockets/baileys": "7.1.1",
+    "pino": "10.4.0"
+  }
+}

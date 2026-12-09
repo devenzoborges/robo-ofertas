@@ -1,6 +1,7 @@
 // Robô de ofertas: Shopee -> Groq -> Telegram. Roda no GitHub Actions.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { abrirSessao, salvarSessao, conectar } from './wa.mjs';
 
 const { SHOPEE_APP_ID, SHOPEE_SECRET, GROQ_API_KEY, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID } = process.env;
 for (const [k, v] of Object.entries({ SHOPEE_APP_ID, SHOPEE_SECRET, GROQ_API_KEY, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID }))
@@ -10,6 +11,7 @@ for (const [k, v] of Object.entries({ SHOPEE_APP_ID, SHOPEE_SECRET, GROQ_API_KEY
 const BUSCAS_POR_RODADA = 10;
 const MIN_DESCONTO = 15, MIN_NOTA = 4.5, MIN_VENDAS = 30;
 const MAX_POSTS = 1, DIAS_SEM_REPETIR = 15;
+const WHATSAPP_A_CADA = 3; // manda no WhatsApp 1 a cada 3 rodadas (45 min), para reduzir risco de bloqueio
 
 const palavras = [
   'fone bluetooth','fone de ouvido','smartwatch','relogio inteligente','carregador','carregador turbo','cabo usb','cabo tipo c','caixa de som','mouse','mouse gamer','teclado','teclado mecanico','power bank','headset','controle','controle ps4','monitor','ssd','pendrive','cartao de memoria','webcam','camera de seguranca','lampada smart','tomada smart','alexa','suporte celular','capinha','capinha iphone','capinha samsung','pelicula','ring light','tripe','microfone','hub usb','roteador','adaptador','notebook acessorio','mousepad','cadeira gamer','luminaria led','fita led','organizador','organizador de gaveta','air fryer','panela','frigideira','jogo de panelas','garrafa termica','copo termico','utensilios cozinha','faca','pote hermetico','liquidificador','mixer','cafeteira','sanduicheira','chaleira eletrica','processador de alimentos','balanca cozinha','forma de bolo','escorredor','aspirador','aspirador robo','mop','vassoura','lixeira','ventilador','umidificador','aquecedor','decoracao','quadro decorativo','vaso','planta artificial','cortina','jogo de cama','lencol','travesseiro','edredom','toalha','tapete','espelho','cabide','sapateira','prateleira','tenis','tenis feminino','tenis masculino','chinelo','sandalia','bota','camiseta','camisa','blusa feminina','vestido','calca jeans','bermuda','short','legging','moletom','jaqueta','pijama','cueca','calcinha','sutia','meia','bone','mochila','bolsa','bolsa feminina','carteira','necessaire','mala de viagem','relogio','oculos de sol','colar','brinco','pulseira','anel','perfume','perfume feminino','perfume masculino','maquiagem','batom','base','paleta de sombra','pincel maquiagem','skincare','serum','hidratante','protetor solar','shampoo','condicionador','mascara capilar','escova secadora','chapinha','secador','barbeador','aparador','depilador','esmalte','unha postica','brinquedo','boneca','carrinho','lego','blocos de montar','quebra cabeca','pelucia','jogo de tabuleiro','massinha','pet','cachorro','gato','cama pet','coleira','brinquedo pet','comedouro','arranhador','ferramenta','furadeira','parafusadeira','kit chaves','trena','alicate','kit ferramentas','fitness','halter','tapete yoga','elastico exercicio','corda de pular','garrafa academia','bicicleta acessorio','bebe','roupa bebe','mamadeira','chupeta','fralda','carrinho de bebe','papelaria','caderno','caneta','marca texto','agenda','estojo','jogo','videogame','carro acessorio','suporte veicular','aspirador carro','capa de banco','camping','lanterna','barraca','guarda chuva','festa','bexiga','natal','enfeite de natal','pisca pisca','presente'
@@ -72,6 +74,25 @@ async function telegram(metodo, dados) {
   return r.json();
 }
 
+async function whatsapp(imagem, texto) {
+  const { WA_KEY, WA_GRUPO } = process.env;
+  if (!WA_KEY || !WA_GRUPO) return;
+  posted._rodada = ((posted._rodada || 0) + 1) % WHATSAPP_A_CADA;
+  if (posted._rodada !== 0) return;
+  if (!abrirSessao()) return console.log('WhatsApp ainda nao pareado.');
+  try {
+    const sock = await conectar();
+    await sock.sendMessage(WA_GRUPO, { image: { url: imagem }, caption: texto });
+    console.log('WhatsApp: enviado.');
+    await new Promise(r => setTimeout(r, 5000));
+    sock.end(undefined);
+  } catch (e) {
+    console.log('WhatsApp falhou:', e.message); // nao derruba o Telegram
+  } finally {
+    salvarSessao();
+  }
+}
+
 async function main() {
   const palavrasDaRodada = [null, ...Array.from({ length: BUSCAS_POR_RODADA - 1 }, () => sorteia(palavras))];
   const nodes = [];
@@ -85,9 +106,10 @@ async function main() {
     if (!r.ok) throw new Error('Telegram: ' + r.description);
     posted[p.id] = agora;
     console.log('Postado:', p.productName);
+    await whatsapp(p.imageUrl, texto);
   }
-  for (const k of Object.keys(posted)) if (agora - posted[k] > 60 * 86400000) delete posted[k];
+  for (const k of Object.keys(posted)) if (k !== '_rodada' && agora - posted[k] > 60 * 86400000) delete posted[k];
   fs.writeFileSync(MEMORIA, JSON.stringify(posted));
 }
 
-if (process.argv[1]?.endsWith('robo.mjs')) await main();
+if (process.argv[1]?.endsWith('robo.mjs')) { await main(); process.exit(0); }
