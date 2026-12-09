@@ -22,9 +22,10 @@ const MEMORIA = 'postados.json';
 const posted = fs.existsSync(MEMORIA) ? JSON.parse(fs.readFileSync(MEMORIA, 'utf8')) : {};
 const agora = Date.now();
 
-async function buscar(keyword) {
+const espera = ms => new Promise(r => setTimeout(r, ms));
+
+async function buscar(keyword, page = 1 + Math.floor(Math.random() * (keyword ? 5 : 20))) {
   const sortType = sorteia([2, 1, 5]);
-  const page = 1 + Math.floor(Math.random() * (keyword ? 5 : 20));
   const kw = keyword ? `keyword: ${JSON.stringify(keyword)}, ` : '';
   const query = `{ productOfferV2(${kw}sortType: ${sortType}, page: ${page}, limit: 50) { nodes { itemId productName priceMin priceDiscountRate ratingStar sales imageUrl offerLink productLink } } }`;
   const body = JSON.stringify({ query });
@@ -35,7 +36,12 @@ async function buscar(keyword) {
     headers: { 'Content-Type': 'application/json', Authorization: `SHA256 Credential=${SHOPEE_APP_ID}, Timestamp=${ts}, Signature=${sig}` },
   });
   const j = await r.json();
-  if (j.errors) console.log('Shopee:', JSON.stringify(j.errors).slice(0, 200));
+  if (j.errors) {
+    // a Shopee as vezes devolve "System Error" (10000): espera e tenta de novo na pagina 1
+    if (page !== 1) { await espera(2000); return buscar(keyword, 1); }
+    console.log('Shopee falhou em "' + (keyword || 'geral') + '":', j.errors[0]?.message);
+    return [];
+  }
   return j?.data?.productOfferV2?.nodes || [];
 }
 
@@ -96,7 +102,10 @@ async function whatsapp(imagem, texto) {
 async function main() {
   const palavrasDaRodada = [null, ...Array.from({ length: BUSCAS_POR_RODADA - 1 }, () => sorteia(palavras))];
   const nodes = [];
-  for (const kw of palavrasDaRodada) nodes.push(...await buscar(kw).catch(e => (console.log('erro busca', e.message), [])));
+  for (const kw of palavrasDaRodada) {
+    nodes.push(...await buscar(kw).catch(e => (console.log('erro busca', e.message), [])));
+    await espera(1500);
+  }
   console.log('Produtos encontrados:', nodes.length);
 
   for (const p of escolher(nodes, posted, agora)) {
